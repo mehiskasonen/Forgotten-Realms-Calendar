@@ -4,8 +4,8 @@
   "manifest_version": 1,
   "action": {
     "title": "Harptos Clock",
-    "icon": "https://mehiskasonen.github.io/forgotten-realms-calendar/icon.svg",
-    "popover": "https://mehiskasonen.github.io/forgotten-realms-calendar/index.html",
+    "icon": "https://mehiskasonen.github.io/Forgotten-Realms-Calendar/icon.svg",
+    "popover": "https://mehiskasonen.github.io/Forgotten-Realms-Calendar/index.html",
     "height": 380,
     "width": 320
   }
