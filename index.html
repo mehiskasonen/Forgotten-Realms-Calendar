@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Harptos Clock</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0; padding: 12px;
+      background: #1c1b22; color: #eee; font-size: 13px;
+    }
+    #slice { font-size: 20px; font-weight: 600; }
+    #date { font-size: 15px; margin-top: 2px; }
+    #detail { opacity: 0.65; margin-top: 2px; }
+    #clock { margin-top: 6px; font-variant-numeric: tabular-nums; }
+    #gm { margin-top: 12px; border-top: 1px solid #3a3946; padding-top: 10px; }
+    .row { display: grid; grid-template-columns: 62px repeat(4, 1fr); gap: 4px; margin-bottom: 4px; align-items: center; }
+    .row span { opacity: 0.65; }
+    button, select, input {
+      background: #2a2933; border: 1px solid #3a3946; color: #eee;
+      border-radius: 5px; padding: 5px 4px; font-size: 12px; font-family: inherit;
+    }
+    button { cursor: pointer; }
+    button:hover { background: #353443; }
+    h2 { margin: 12px 0 6px; font-size: 11px; opacity: 0.6; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; }
+    .set { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+    .set input { width: 52px; }
+    .set select { flex: 1; min-width: 120px; }
+    #status { margin-top: 8px; font-size: 11px; opacity: 0.6; min-height: 1em; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="slice">…</div>
+  <div id="date"></div>
+  <div id="detail"></div>
+  <div id="clock" hidden></div>
+
+  <div id="gm" hidden>
+    <div class="row"><span>Minutes</span>
+      <button data-min="-10">−10</button><button data-min="-1">−1</button>
+      <button data-min="1">+1</button><button data-min="10">+10</button></div>
+    <div class="row"><span>Hours</span>
+      <button data-min="-480">−8</button><button data-min="-60">−1</button>
+      <button data-min="60">+1</button><button data-min="480">+8</button></div>
+    <div class="row"><span>Days</span>
+      <button data-min="-14400">−tenday</button><button data-min="-1440">−1</button>
+      <button data-min="1440">+1</button><button data-min="14400">+tenday</button></div>
+    <div class="row"><span>Months</span>
+      <button data-year="-1">−year</button><button data-month="-1">−1</button>
+      <button data-month="1">+1</button><button data-year="1">+year</button></div>
+
+    <h2>Set exact date and time</h2>
+    <div class="set">
+      <select id="setDay"></select>
+      <input id="setYear" type="number" title="Year (DR)" />
+      <input id="setHour" type="number" min="0" max="23" title="Hour" />
+      <input id="setMinute" type="number" min="0" max="59" title="Minute" />
+      <button id="setApply">Set</button>
+    </div>
+  </div>
+  <div id="status"></div>
+
+  <script type="module">
+    import OBR from "https://esm.sh/@owlbear-rodeo/sdk@3";
+    import * as H from "./harptos.js";
+
+    const KEY = "io.github.mehiskasonen.harptos-clock/time";
+    // Where a brand-new room starts: 08:00, 1 Hammer, 1492 DR.
+    const DEFAULT_TIME = H.compose(1492, 0, 8, 0);
+
+    const $ = (id) => document.getElementById(id);
+    let now = DEFAULT_TIME;
+    let isGM = false;
+
+    function readTime(metadata) {
+      const v = metadata[KEY];
+      return Number.isFinite(v) ? v : DEFAULT_TIME;
+    }
+
+    function fillSetForm(t) {
+      $("setDay").value = t.dayOfYear;
+      $("setYear").value = t.year;
+      $("setHour").value = t.hour;
+      $("setMinute").value = t.minute;
+    }
+
+    function render() {
+      const t = H.decompose(now);
+      $("slice").textContent = t.slice;
+      $("date").textContent = H.formatDate(t);
+      $("detail").textContent = H.formatDetail(t);
+      // Exact clock and controls exist for the GM only.
+      $("clock").hidden = !isGM;
+      $("gm").hidden = !isGM;
+      if (isGM) {
+        $("clock").textContent = `Exact time: ${H.formatClock(t)}`;
+        fillSetForm(t);
+      }
+    }
+
+    async function setTime(minutes) {
+      if (!isGM) return;
+      now = minutes;
+      render();
+      try {
+        await OBR.room.setMetadata({ [KEY]: minutes });
+        $("status").textContent = "";
+      } catch (e) {
+        $("status").textContent = "Could not save: " + (e?.message ?? e);
+      }
+    }
+
+    // Build the day-of-year dropdown once (360 month days + 5 festivals).
+    H.YEAR_DAYS.forEach((entry, i) => {
+      const o = document.createElement("option");
+      o.value = i;
+      o.textContent = H.dayLabel(entry);
+      $("setDay").append(o);
+    });
+
+    $("gm").addEventListener("click", (ev) => {
+      const b = ev.target.closest("button");
+      if (!b) return;
+      if (b.dataset.min) setTime(now + Number(b.dataset.min));
+      else if (b.dataset.month) setTime(H.addMonths(now, Number(b.dataset.month)));
+      else if (b.dataset.year) setTime(now + Number(b.dataset.year) * H.MIN_PER_YEAR);
+    });
+
+    $("setApply").addEventListener("click", () => {
+      const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.trunc(Number(v) || 0)));
+      setTime(H.compose(
+        Math.trunc(Number($("setYear").value) || 0),
+        Number($("setDay").value),
+        clamp($("setHour").value, 0, 23),
+        clamp($("setMinute").value, 0, 59),
+      ));
+    });
+
+    OBR.onReady(async () => {
+      isGM = (await OBR.player.getRole()) === "GM";
+      now = readTime(await OBR.room.getMetadata());
+      render();
+
+      OBR.room.onMetadataChange((metadata) => {
+        now = readTime(metadata);
+        render();
+      });
+      OBR.player.onChange((player) => {
+        const gm = player.role === "GM";
+        if (gm !== isGM) { isGM = gm; render(); }
+      });
+    });
+  </script>
+</body>
+</html>
